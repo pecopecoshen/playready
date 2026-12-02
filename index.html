@@ -466,9 +466,8 @@ player.getNetworkingEngine().registerRequestFilter(
     });
 
     player.addEventListener("error", event => {
-  const e = event.detail;
-
-  console.error("Shaka error detail:", {
+      const e = event.detail;
+      console.error("Shaka error detail:", {
     code: e.code,
     category: e.category,
     severity: e.severity,
@@ -476,22 +475,6 @@ player.getNetworkingEngine().registerRequestFilter(
     data: e.data
   });
 });
-      const error = event.detail;
-      state.playback.lastPlayerError = {
-        code: error.code,
-        category: error.category,
-        severity: error.severity,
-        message: error.message || ""
-      };
-      state.playback.status = "playback-error";
-      setResult(
-        box,
-        "播放器錯誤",
-        "錯誤代碼 " + error.code,
-        error.message || "請查看 Console"
-      );
-      updateReport();
-    });
 
     await player.load(manifest);
 
