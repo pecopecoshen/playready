@@ -435,6 +435,16 @@ async function startPlayback() {
 
     await player.attach(video);
 
+    // 強制覆蓋 MPD 內嵌的舊 License URL
+player.getNetworkingEngine().registerRequestFilter(
+  (type, request) => {
+    if (type === shaka.net.NetworkingEngine.RequestType.LICENSE) {
+      request.uris = [licenseUrl];
+      console.log("PlayReady License URL:", licenseUrl);
+    }
+  }
+);
+    
     player.configure({
       drm: {
         servers: {
