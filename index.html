@@ -466,6 +466,16 @@ player.getNetworkingEngine().registerRequestFilter(
     });
 
     player.addEventListener("error", event => {
+  const e = event.detail;
+
+  console.error("Shaka error detail:", {
+    code: e.code,
+    category: e.category,
+    severity: e.severity,
+    message: e.message,
+    data: e.data
+  });
+});
       const error = event.detail;
       state.playback.lastPlayerError = {
         code: error.code,
