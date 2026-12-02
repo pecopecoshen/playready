@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Windows PlayReady Compatibility Tester</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg:#10151f; --panel:#1a2331; --line:#344256;
+  --text:#e8eef7; --muted:#a8b5c7; --blue:#65a9ff;
+  --green:#48d597; --red:#ff7777; --yellow:#f4c66b;
+}
+* { box-sizing:border-box }
+body {
+  margin:0; background:var(--bg); color:var(--text);
+  font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+main { max-width:1050px; margin:32px auto; padding:0 18px 50px }
+h1 { font-size:27px; margin-bottom:5px }
+h2 { font-size:19px; margin:0 0 14px }
+h3 { font-size:16px; margin:0 0 8px }
+p { color:var(--muted) }
+.card {
+  background:var(--panel); border:1px solid var(--line);
+  border-radius:13px; padding:19px; margin:16px 0;
+}
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:13px }
+label { display:block; font-weight:600; margin:12px 0 5px }
+input,select {
+  width:100%; padding:11px; border-radius:8px;
+  border:1px solid var(--line); background:#101824;
+  color:var(--text); font:inherit;
+}
+button {
+  border:0; border-radius:8px; padding:11px 16px;
+  background:var(--blue); color:#071321; font-weight:700;
+  cursor:pointer; margin:8px 7px 0 0;
+}
+button.secondary { background:#344256; color:var(--text) }
+button:disabled { opacity:.5; cursor:wait }
+.status {
+  display:inline-block; border-radius:20px; padding:3px 9px;
+  font-size:12px; font-weight:700; background:#344256;
+}
+.ok { color:var(--green) }
+.fail { color:var(--red) }
+.warn { color:var(--yellow) }
+.muted { color:var(--muted) }
+.result {
+  border-top:1px solid var(--line); padding:10px 0;
+  display:flex; justify-content:space-between; gap:12px;
+}
+.result span:last-child { text-align:right; overflow-wrap:anywhere }
+pre {
+  white-space:pre-wrap; overflow-wrap:anywhere;
+  background:#0b111a; border:1px solid var(--line);
+  border-radius:8px; padding:13px; color:#c9d7e9;
+}
+small { color:var(--muted) }
+#video {
+  width:100%; max-height:430px; background:#000;
+  border-radius:8px; margin-top:12px;
+}
+.notice {
+  border-left:3px solid var(--yellow); padding:8px 13px;
+  background:#292719; color:#e8dcae; border-radius:4px;
+}
+footer { color:var(--muted); font-size:12px; margin-top:25px }
+</style>
+</head>
+<body>
+<main>
+  <h1>PlayReady Compatibility Tester</h1>
+  <p>Windows 10 / 11 · Microsoft Edge · EME · PlayReady SL2000 / SL3000</p>
+
+  <div class="notice">
+    本工具是瀏覽器端診斷頁面。EME 支援不等於 License 成功，
+    License 成功也不一定代表實際使用了硬體安全解密。
+    請搭配有效的 PlayReady 測試內容進行完整驗證。
+  </div>
+
+  <section class="card">
+    <h2>1. 瀏覽器與平台資訊</h2>
+    <div id="environment"></div>
+    <button onclick="runEnvironment()">重新檢查環境</button>
+  </section>
+
+  <section class="card">
+    <h2>2. PlayReady Key System 檢查</h2>
+    <p>分別測試 Edge 的 SL2000 與 SL3000 EME Key System。</p>
+    <button onclick="testKeySystems()" id="keyButton">測試兩種 Key System</button>
+    <div id="keyResults"></div>
+  </section>
+
+  <section class="card">
+    <h2>3. 媒體格式能力檢查</h2>
+    <p>這裡檢查瀏覽器對媒體格式的宣告支援，不代表該格式一定能搭配 PlayReady 播放。</p>
+    <button onclick="testMedia()">檢查媒體格式</button>
+    <div id="mediaResults"></div>
+  </section>
+
+  <section class="card">
+    <h2>4. 實際 DRM 播放測試</h2>
+    <p>請填入你使用的 PlayReady 加密測試影片 Manifest 與 License URL。</p>
+
+    <label for="drmMode">測試安全層級</label>
+    <select id="drmMode">
+      <option value="2000">Software DRM — SL2000</option>
+      <option value="3000">Hardware DRM — SL3000</option>
+    </select>
+
+    <label for="manifest">DASH Manifest URL (.mpd)</label>
+    <input id="manifest" type="url" placeholder="https://example.com/test.mpd">
+
+    <label for="license">PlayReady License Server URL</label>
+    <input id="license" type="url" placeholder="https://example.com/license">
+
+    <p><small>
+      License URL 必須允許瀏覽器跨來源存取（CORS）。
+      請使用與 Manifest 相符的 PlayReady 測試 License Server。
+    </small></p>
+
+    <label for="licenseConfig">License URL 安全層級參數</label>
+    <select id="licenseConfig">
+      <option value="auto">自動加入 cfg=(persist:false,sl:對應層級)</option>
+      <option value="none">不修改 License URL</option>
+    </select>
+
+    <button onclick="startPlayback()" id="playButton">開始 DRM 播放測試</button>
+    <button class="secondary" onclick="stopPlayback()">停止播放</button>
+
+    <div id="playResults"></div>
+    <video id="video" controls playsinline></video>
+  </section>
+
+  <section class="card">
+    <h2>5. 測試報告</h2>
+    <p>報告會彙整本頁已執行的檢查項目。</p>
+    <button onclick="copyReport()">複製測試報告</button>
+    <button class="secondary" onclick="downloadReport()">下載 JSON 報告</button>
+    <pre id="report">尚未執行測試。</pre>
+  </section>
+
+  <footer>
+    PlayReady Compatibility Tester · Client-side diagnostic page.
+    不會將測試資料上傳至本工具的任何伺服器。
+  </footer>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/shaka-player/4.12.8/shaka-player.compiled.js"></script>
+<script>
+"use strict";
+
+const KEY_SYSTEMS = {
+  "2000": "com.microsoft.playready.recommendation",
+  "3000": "com.microsoft.playready.recommendation.3000"
+};
+
+const state = {
+  environment: {},
+  keySystems: {},
+  media: {},
+  playback: {},
+  lastUpdated: null
+};
+
+const $ = id => document.getElementById(id);
+
+function setResult(container, name, value, detail = "") {
+  const row = document.createElement("div");
+  row.className = "result";
+
+  const left = document.createElement("span");
+  left.textContent = name;
+
+  const right = document.createElement("span");
+  right.textContent = detail ? value + " — " + detail : value;
+
+  row.append(left, right);
+  container.appendChild(row);
+}
+
+function mark(ok, unknown = false) {
+  if (unknown) return "無法判定";
+  return ok ? "支援 / 成功" : "不支援 / 失敗";
+}
+
+function updateReport() {
+  state.lastUpdated = new Date().toISOString();
+  $("report").textContent = JSON.stringify(state, null, 2);
+}
+
+function runEnvironment() {
+  const ua = navigator.userAgent;
+  const data = {
+    userAgent: ua,
+    platform: navigator.platform || "Unknown",
+    language: navigator.language,
+    online: navigator.onLine,
+    secureContext: window.isSecureContext,
+    emeAvailable: !!navigator.requestMediaKeySystemAccess,
+    mediaSourceAvailable: !!window.MediaSource,
+    mediaCapabilitiesAvailable: !!navigator.mediaCapabilities,
+    shakaAvailable: typeof shaka !== "undefined"
+  };
+
+  state.environment = data;
+  const box = $("environment");
+  box.innerHTML = "";
+
+  Object.entries(data).forEach(([key, value]) => {
+    setResult(box, key, String(value));
+  });
+
+  updateReport();
+}
+
+function baseConfiguration() {
+  return [{
+    initDataTypes: ["cenc"],
+    distinctiveIdentifier: "optional",
+    persistentState: "optional",
+    sessionTypes: ["temporary"],
+    videoCapabilities: [{
+      contentType: 'video/mp4; codecs="avc1.640028"',
+      robustness: ""
+    }],
+    audioCapabilities: [{
+      contentType: 'audio/mp4; codecs="mp4a.40.2"',
+      robustness: ""
+    }]
+  }];
+}
+
+async function testOneKeySystem(level) {
+  const keySystem = KEY_SYSTEMS[level];
+
+  try {
+    const access = await navigator.requestMediaKeySystemAccess(
+      keySystem,
+      baseConfiguration()
+    );
+
+    const configuration = access.getConfiguration();
+
+    return {
+      keySystem,
+      supported: true,
+      configuration,
+      message: "瀏覽器接受此 EME Key System 設定"
+    };
+  } catch (error) {
+    return {
+      keySystem,
+      supported: false,
+      errorName: error.name,
+      message: error.message || String(error)
+    };
+  }
+}
+
+async function testKeySystems() {
+  const button = $("keyButton");
+  button.disabled = true;
+
+  const box = $("keyResults");
+  box.innerHTML = "<p>測試中...</p>";
+
+  state.keySystems = {};
+
+  if (!navigator.requestMediaKeySystemAccess) {
+    box.textContent = "此瀏覽器沒有 EME API。";
+    button.disabled = false;
+    return;
+  }
+
+  for (const level of ["2000", "3000"]) {
+    const result = await testOneKeySystem(level);
+    state.keySystems[level] = result;
+
+    const line = document.createElement("div");
+    line.className = "result";
+
+    const title = document.createElement("span");
+    title.textContent = "SL" + level;
+
+    const value = document.createElement("span");
+    value.textContent = result.supported
+      ? "接受 Key System"
+      : "拒絕：" + result.errorName;
+
+    value.className = result.supported ? "ok" : "fail";
+    line.append(title, value);
+    box.appendChild(line);
+
+    const detail = document.createElement("p");
+    detail.className = "muted";
+    detail.textContent = result.message;
+    box.appendChild(detail);
+  }
+
+  button.disabled = false;
+  updateReport();
+}
+
+async function testMedia() {
+  const formats = [
+    ["H.264 / AVC", 'video/mp4; codecs="avc1.640028"'],
+    ["H.264 baseline", 'video/mp4; codecs="avc1.42E01E"'],
+    ["HEVC / H.265", 'video/mp4; codecs="hvc1.1.6.L120.B0"'],
+    ["AV1", 'video/mp4; codecs="av01.0.08M.08"'],
+    ["VP9", 'video/webm; codecs="vp09.00.10.08"'],
+    ["AAC", 'audio/mp4; codecs="mp4a.40.2"'],
+    ["Opus", 'audio/webm; codecs="opus"']
+  ];
+
+  const box = $("mediaResults");
+  box.innerHTML = "";
+  state.media = {};
+
+  for (const [name, type] of formats) {
+    const supported = MediaSource.isTypeSupported(type);
+    state.media[name] = { mimeType: type, mediaSourceSupported: supported };
+
+    setResult(
+      box,
+      name,
+      supported ? "支援" : "未宣告支援",
+      type
+    );
+  }
+
+  if (navigator.mediaCapabilities?.decodingInfo) {
+    const info = await navigator.mediaCapabilities.decodingInfo({
+      type: "file",
+      video: {
+        contentType: 'video/mp4; codecs="avc1.640028"',
+        width: 1920,
+        height: 1080,
+        bitrate: 5000000,
+        framerate: 30
+      }
+    }).catch(error => ({ error: error.message }));
+
+    state.media.mediaCapabilitiesH264 = info;
+    setResult(
+      box,
+      "MediaCapabilities H.264",
+      info.error ? "錯誤" : String(info.supported),
+      info.error || ("smooth=" + info.smooth + ", powerEfficient=" + info.powerEfficient)
+    );
+  }
+
+  updateReport();
+}
+
+function addSecurityLevel(url, level) {
+  if (!url) return url;
+
+  const cfg = "(persist:false,sl:" + level + ")";
+  const separator = url.includes("?") ? "&" : "?";
+
+  return url + separator + "cfg=" + encodeURIComponent(cfg);
+}
+
+let player = null;
+
+async function stopPlayback() {
+  if (player) {
+    await player.destroy().catch(() => {});
+    player = null;
+  }
+  $("video").removeAttribute("src");
+  $("video").load();
+}
+
+async function startPlayback() {
+  const button = $("playButton");
+  button.disabled = true;
+
+  const level = $("drmMode").value;
+  const keySystem = KEY_SYSTEMS[level];
+  const manifest = $("manifest").value.trim();
+  const originalLicense = $("license").value.trim();
+  const autoConfig = $("licenseConfig").value === "auto";
+
+  const box = $("playResults");
+  box.innerHTML = "";
+
+  state.playback = {
+    level,
+    keySystem,
+    manifest,
+    license: originalLicense,
+    startedAt: new Date().toISOString(),
+    status: "running"
+  };
+
+  if (!manifest || !originalLicense) {
+    setResult(box, "輸入檢查", "請填寫 Manifest 與 License URL");
+    state.playback.status = "missing-input";
+    updateReport();
+    button.disabled = false;
+    return;
+  }
+
+  if (!window.isSecureContext) {
+    setResult(box, "安全環境", "失敗", "請使用 HTTPS 網站");
+    state.playback.status = "insecure-context";
+    updateReport();
+    button.disabled = false;
+    return;
+  }
+
+  try {
+    await stopPlayback();
+
+    if (!window.shaka) {
+      throw new Error("Shaka Player 載入失敗");
+    }
+
+    shaka.polyfill.installAll();
+
+    if (!shaka.Player.isBrowserSupported()) {
+      throw new Error("Shaka Player 判定此瀏覽器不支援");
+    }
+
+    const licenseUrl = autoConfig
+      ? addSecurityLevel(originalLicense, level)
+      : originalLicense;
+
+    const video = $("video");
+    player = new shaka.Player();
+
+    await player.attach(video);
+
+    player.configure({
+      drm: {
+        servers: {
+          [keySystem]: licenseUrl
+        },
+        advanced: {
+          [keySystem]: {
+            videoRobustness: "",
+            audioRobustness: ""
+          }
+        }
+      },
+      streaming: {
+        retryParameters: {
+          maxAttempts: 2,
+          baseDelay: 500
+        }
+      }
+    });
+
+    player.addEventListener("error", event => {
+      const error = event.detail;
+      state.playback.lastPlayerError = {
+        code: error.code,
+        category: error.category,
+        severity: error.severity,
+        message: error.message || ""
+      };
+      state.playback.status = "playback-error";
+      setResult(
+        box,
+        "播放器錯誤",
+        "錯誤代碼 " + error.code,
+        error.message || "請查看 Console"
+      );
+      updateReport();
+    });
+
+    await player.load(manifest);
+
+    state.playback.status = "manifest-loaded";
+    state.playback.licenseUrlUsed = licenseUrl;
+    state.playback.mediaKeysAttached = !!video.mediaKeys;
+
+    setResult(box, "Manifest", "載入成功");
+    setResult(box, "DRM Key System", keySystem);
+    setResult(box, "License URL", "已設定");
+    setResult(box, "MediaKeys", video.mediaKeys ? "已附加" : "未確認");
+
+    await video.play().catch(error => {
+      setResult(
+        box,
+        "自動播放",
+        "瀏覽器阻擋",
+        "請手動按播放鍵：" + error.message
+      );
+    });
+
+    state.playback.status = "loaded";
+    state.playback.note =
+      "Manifest 載入成功不等於已證實硬體安全解密。請確認影片確實播放。";
+
+  } catch (error) {
+    state.playback.status = "failed";
+    state.playback.errorName = error.name;
+    state.playback.error = error.message || String(error);
+
+    setResult(
+      box,
+      "測試結果",
+      "失敗",
+      error.name + ": " + error.message
+    );
+  } finally {
+    button.disabled = false;
+    updateReport();
+  }
+}
+
+function buildReport() {
+  return JSON.stringify({
+    tool: "PlayReady Compatibility Tester",
+    generatedAt: new Date().toISOString(),
+    ...state
+  }, null, 2);
+}
+
+async function copyReport() {
+  const report = buildReport();
+  try {
+    await navigator.clipboard.writeText(report);
+    alert("測試報告已複製。");
+  } catch {
+    $("report").textContent = report;
+    alert("無法使用剪貼簿，請從下方報告區手動複製。");
+  }
+}
+
+function downloadReport() {
+  const blob = new Blob([buildReport()], {
+    type: "application/json"
+  });
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "playready-test-report.json";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+runEnvironment();
+</script>
+</body>
+</html>
